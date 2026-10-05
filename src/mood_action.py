@@ -36,7 +36,8 @@ def next_random_time(start_hour, end_hour, include_weekends: bool = False) -> da
 def resolve_random_mood_type() -> MoodType:
     return random.choice([
         MoodType.joy,
-        MoodType.calm
+        MoodType.calm,
+        MoodType.inspired,
     ])
 
 
