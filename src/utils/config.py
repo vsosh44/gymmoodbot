@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     postgres_db: str
 
     proxy: bool = False
+    health_host: str = "0.0.0.0"
+    health_port: int = 8080
 
     @computed_field
     @property

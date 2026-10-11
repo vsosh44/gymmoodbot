@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import (
@@ -19,7 +20,7 @@ from src.routers import bot_routers
 from src.utils.httpclient import http_client
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.WARNING,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 
@@ -64,23 +65,40 @@ async def global_error_handler(event: ErrorEvent) -> bool:
     return True
 
 
+async def health_check(request: web.Request) -> web.Response:
+    return web.Response(status=200)
+
+
 async def main():
     await create_all()
 
-    scheduler_task = asyncio.create_task(scheduler())
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
 
     try:
-        dp.include_routers(*bot_routers)
-        await dp.start_polling(bot)
+        await web.TCPSite(
+            runner, settings.health_host, settings.health_port
+        ).start()
+        logger.info(
+            "Health endpoint listening on %s:%s",
+            settings.health_host,
+            settings.health_port,
+        )
 
-    finally:
-        scheduler_task.cancel()
-
+        scheduler_task = asyncio.create_task(scheduler(bot))
         try:
-            await scheduler_task
-        except asyncio.CancelledError:
-            pass
-
+            dp.include_routers(*bot_routers)
+            await dp.start_polling(bot)
+        finally:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+    finally:
+        await runner.cleanup()
         await http_client.close()
         await bot.session.close()
 
