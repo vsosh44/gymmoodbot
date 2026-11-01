@@ -113,6 +113,9 @@ async def process_users(bot: Bot):
 
                     sent = await send_mood(access_token, student_id, class_id, mood)
                     if not sent:
+                        await notify_mood_verification_failed(
+                            bot, user.tg_id, student_id, mood
+                        )
                         raise RuntimeError("Mood was not sent to API")
 
                     await asyncio.sleep(5)
