@@ -81,6 +81,30 @@ class HTTPClient:
                         await asyncio.sleep(delay)
                         continue
 
+                    if response.status == 428:
+                        try:
+                            js = await response.json()
+                        except ContentTypeError:
+                            text = await response.text()
+                            logger.error(
+                                "HTTPClient %s request returned 428 with invalid JSON. URL: %s. Response: %s",
+                                method.upper(),
+                                url,
+                                text[:500],
+                            )
+                            return None
+
+                        if not isinstance(js, dict) and not isinstance(js, list):
+                            logger.error(
+                                "HTTPClient %s request returned 428 with invalid response type. URL: %s. Response: %s",
+                                method.upper(),
+                                url,
+                                js,
+                            )
+                            return None
+
+                        return js
+
                     response.raise_for_status()
 
                     if response.content_length == 0:

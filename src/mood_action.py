@@ -8,14 +8,73 @@ from aiogram import Bot
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api import send_mood, student_login, get_profile, get_moods
+from src.api import (
+    create_rucaptcha_task,
+    get_moods,
+    get_profile,
+    get_rucaptcha_task_result,
+    send_mood,
+    student_login,
+)
 from src.utils.database import Session
 from src.types.enums import MoodType
 from src.types.models import UserOrm, MoodLogOrm
 from src.types.schemas import Mood, User
 from src.utils.config import settings
+from src.utils.generate_af import generate_stable_af
 
 logger = logging.getLogger(__name__)
+
+
+async def full_student_login(user: User) -> str:
+    af = generate_stable_af()
+    login_response = await student_login(user, af)
+
+    access_token = login_response.get("access_token")
+    if isinstance(access_token, str) and access_token:
+        return access_token
+
+    site_key = login_response.get("sitekey")
+    if not isinstance(site_key, str) or not site_key:
+        logger.warning("full_student_login(): sitekey not found in response: %s", login_response)
+        raise RuntimeError("Student login failed: sitekey not found")
+
+    site_url = "https://app.xn----8sbivqdhdes5ni.xn--p1ai"
+    task_id = await create_rucaptcha_task(site_key, site_url)
+    if task_id is None:
+        logger.warning("full_student_login(): could not create captcha task")
+        raise RuntimeError("Student login failed: captcha task was not created")
+
+    captcha_token = ""
+    deadline = datetime.now(UTC) + timedelta(minutes=3)
+
+    while datetime.now(UTC) < deadline:
+        await asyncio.sleep(3)
+
+        status, token = await get_rucaptcha_task_result(task_id)
+        if status == "ready":
+            captcha_token = token
+            break
+
+        if status and status != "processing":
+            logger.warning(
+                "full_student_login(): unexpected captcha status. task_id: %s, status: %s",
+                task_id,
+                status,
+            )
+
+    if not captcha_token:
+        logger.warning("full_student_login(): captcha was not solved in 3 minutes. task_id: %s", task_id)
+        raise RuntimeError("Student login failed: captcha solving timeout")
+
+    login_response = await student_login(user, af, captcha_token)
+    access_token = login_response.get("access_token")
+
+    if not isinstance(access_token, str) or not access_token:
+        logger.warning("full_student_login(): access_token not found in response: %s", login_response)
+        raise RuntimeError("Student login failed: access_token not found")
+
+    return access_token
 
 
 async def notify_mood_verification_failed(
@@ -107,8 +166,13 @@ async def process_users(bot: Bot):
                     )
 
                     user_model = User.model_validate(user, from_attributes=True)
-                    access_token = await student_login(user_model)
+                    access_token = await full_student_login(user_model)
+                    if not access_token:
+                        raise RuntimeError("Student login failed")
+
                     student_id, class_id = await get_profile(access_token)
+                    if not student_id or not class_id:
+                        raise RuntimeError("Student profile was not loaded")
                     await asyncio.sleep(4)
 
                     sent = await send_mood(access_token, student_id, class_id, mood)
@@ -148,7 +212,7 @@ async def process_users(bot: Bot):
                         e,
                     )
 
-                    user.next_mood_at = time_now + timedelta(minutes=1)
+                    user.next_mood_at = time_now + timedelta(minutes=15)
 
 
 async def scheduler(bot: Bot):
