@@ -20,7 +20,7 @@ from src.routers import bot_routers
 from src.utils.httpclient import http_client
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.WARNING,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 
