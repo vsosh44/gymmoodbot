@@ -16,6 +16,7 @@ from src.api import (
     send_mood,
     student_login,
 )
+from src.services import get_user_auth_token, update_user_auth_token
 from src.utils.database import Session
 from src.types.enums import MoodType
 from src.types.models import UserOrm, MoodLogOrm
@@ -39,7 +40,7 @@ async def full_student_login(user: User) -> str:
         logger.warning("full_student_login(): sitekey not found in response: %s", login_response)
         raise RuntimeError("Student login failed: sitekey not found")
 
-    site_url = "https://app.xn----8sbivqdhdes5ni.xn--p1ai"
+    site_url = "https://xn----8sbivqdhdes5ni.xn--p1ai"
     task_id = await create_rucaptcha_task(site_key, site_url)
     if task_id is None:
         logger.warning("full_student_login(): could not create captcha task")
@@ -151,6 +152,33 @@ async def fetch_due_users(session: AsyncSession) -> list[UserOrm]:
     return list(result.scalars().all())
 
 
+async def resolve_auth_token_and_profile(user: User) -> tuple[str, str, str]:
+    access_token = await get_user_auth_token(user.tg_id)
+    student_id, class_id = await get_profile(access_token)
+
+    if student_id and class_id:
+        return access_token, student_id, class_id
+
+    logger.info(
+        "resolve_auth_token_and_profile(): saved token is invalid, login required. tg_id: %s",
+        user.tg_id,
+    )
+
+    access_token = await full_student_login(user)
+    if not access_token:
+        raise RuntimeError("Student login failed")
+
+    token_updated = await update_user_auth_token(user.tg_id, access_token)
+    if not token_updated:
+        raise RuntimeError("Auth token was not saved to database")
+
+    student_id, class_id = await get_profile(access_token)
+    if not student_id or not class_id:
+        raise RuntimeError("Student profile was not loaded after login")
+
+    return access_token, student_id, class_id
+
+
 async def process_users(bot: Bot):
     async with Session() as session:
         async with session.begin():
@@ -166,13 +194,7 @@ async def process_users(bot: Bot):
                     )
 
                     user_model = User.model_validate(user, from_attributes=True)
-                    access_token = await full_student_login(user_model)
-                    if not access_token:
-                        raise RuntimeError("Student login failed")
-
-                    student_id, class_id = await get_profile(access_token)
-                    if not student_id or not class_id:
-                        raise RuntimeError("Student profile was not loaded")
+                    access_token, student_id, class_id = await resolve_auth_token_and_profile(user_model)
                     await asyncio.sleep(4)
 
                     sent = await send_mood(access_token, student_id, class_id, mood)

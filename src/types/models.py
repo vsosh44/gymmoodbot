@@ -14,6 +14,7 @@ class UserOrm(Base):
     classname: Mapped[str]
     mood_id: Mapped[int]
     password: Mapped[str]
+    auth_token: Mapped[str] = mapped_column(String, default="", server_default="")
     mood_type: Mapped[str] = mapped_column(String, default="random")
     next_mood_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     set_mood_on_weekends: Mapped[bool] = mapped_column(Boolean, default=False)

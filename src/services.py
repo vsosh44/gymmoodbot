@@ -36,6 +36,60 @@ async def get_user(tg_id: int) -> User | None:
         return None
 
 
+async def get_user_auth_token(tg_id: int) -> str:
+    try:
+        async with Session() as session:
+            stmt = select(UserOrm.auth_token).where(UserOrm.tg_id == tg_id)
+            auth_token = await session.scalar(stmt)
+
+            if not isinstance(auth_token, str):
+                return ""
+
+            return auth_token
+
+    except SQLAlchemyError as e:
+        logger.error("get_user_auth_token(): database error. tg_id: %s. Error: %s", tg_id, e)
+        return ""
+
+    except Exception as e:
+        logger.exception("get_user_auth_token(): unexpected error. tg_id: %s. Error: %s", tg_id, e)
+        return ""
+
+
+async def update_user_auth_token(tg_id: int, auth_token: str) -> bool:
+    try:
+        async with Session() as session:
+            stmt = select(UserOrm).where(UserOrm.tg_id == tg_id)
+            user = await session.scalar(stmt)
+
+            if user is None:
+                logger.warning("update_user_auth_token(): user not found. tg_id: %s", tg_id)
+                return False
+
+            user.auth_token = auth_token
+
+            try:
+                await session.commit()
+            except Exception as e:
+                await session.rollback()
+                logger.exception(
+                    "update_user_auth_token(): failed to commit token update. tg_id: %s. Error: %s",
+                    tg_id,
+                    e,
+                )
+                raise
+
+            return True
+
+    except SQLAlchemyError as e:
+        logger.error("update_user_auth_token(): database error. tg_id: %s. Error: %s", tg_id, e)
+        return False
+
+    except Exception as e:
+        logger.exception("update_user_auth_token(): unexpected error. tg_id: %s. Error: %s", tg_id, e)
+        return False
+
+
 async def get_users() -> list[User]:
     try:
         async with Session() as session:
