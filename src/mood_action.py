@@ -159,7 +159,7 @@ async def resolve_auth_token_and_profile(user: User) -> tuple[str, str, str]:
     if student_id and class_id:
         return access_token, student_id, class_id
 
-    logger.info(
+    logger.warning(
         "resolve_auth_token_and_profile(): saved token is invalid, login required. tg_id: %s",
         user.tg_id,
     )
